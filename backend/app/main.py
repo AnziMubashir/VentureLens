@@ -63,6 +63,17 @@ SAMPLE_IDEAS: List[SampleIdea] = [
 # API Endpoints
 # ---------------------------------------------------------------------------
 
+@app.get("/", tags=["Health"])
+async def root():
+    """Root endpoint confirming the backend service is running."""
+    return {
+        "status": "ok",
+        "app": settings.app_name,
+        "health": "/api/health",
+        "docs": "/docs",
+    }
+
+
 @app.get("/api/health", tags=["Health"])
 async def health_check():
     """Verify backend status and active LLM operating mode."""
