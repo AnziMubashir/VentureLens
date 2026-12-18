@@ -1,11 +1,13 @@
 import asyncio
 import json
+import uuid
 from typing import List
 from fastapi import FastAPI, HTTPException, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
 from app.config import settings
-from app.schemas import IdeaInput, PitchRecord, SampleIdea
+from app.rag import KnowledgeDocument, knowledge_base
+from app.schemas import IdeaInput, KnowledgeDocumentInput, PitchRecord, SampleIdea
 from app.orchestrator import (
     create_pitch,
     get_pitch,
@@ -22,11 +24,13 @@ app = FastAPI(
     version="1.0.0",
 )
 
-# Enable CORS for local React / Vite frontend
+# Enable CORS for local and deployed React / Vite frontend
+_raw_origins = [o.strip() for o in settings.cors_origins.split(",") if o.strip()]
+_allow_all = "*" in _raw_origins or not _raw_origins
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=["*"] if _allow_all else _raw_origins,
+    allow_credentials=not _allow_all,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -74,6 +78,24 @@ async def health_check():
 async def get_sample_ideas():
     """Returns 1-2 curated sample venture ideas for rapid demonstration."""
     return SAMPLE_IDEAS
+
+
+@app.get("/api/knowledge", response_model=List[KnowledgeDocument], tags=["RAG"])
+async def list_knowledge_documents():
+    """List all documents currently indexed in the RAG knowledge base."""
+    return knowledge_base.list_documents()
+
+
+@app.post("/api/knowledge", response_model=KnowledgeDocument, tags=["RAG"])
+async def add_knowledge_document(doc_input: KnowledgeDocumentInput):
+    """Add a custom reference document to the RAG knowledge base."""
+    doc = KnowledgeDocument(
+        id=f"custom-{uuid.uuid4().hex[:8]}",
+        title=doc_input.title.strip(),
+        category=doc_input.category,
+        content=doc_input.content.strip(),
+    )
+    return knowledge_base.add_document(doc)
 
 
 @app.post("/api/pitches", response_model=PitchRecord, tags=["Pitches"])

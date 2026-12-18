@@ -17,6 +17,24 @@ class IdeaInput(BaseModel):
     proposed_solution: str = Field(..., min_length=10, max_length=2000, description="Proposed product or service solution")
 
 
+class RetrievedChunk(BaseModel):
+    """A single knowledge-base snippet retrieved by the RAG pipeline."""
+
+    doc_id: str
+    title: str
+    category: str
+    snippet: str
+    score: float
+
+
+class KnowledgeDocumentInput(BaseModel):
+    """Payload for adding a custom reference document to the RAG knowledge base."""
+
+    title: str = Field(..., min_length=3, max_length=120)
+    category: Literal["investor", "technical", "user", "general"] = "general"
+    content: str = Field(..., min_length=15, max_length=4000)
+
+
 # ---------------------------------------------------------------------------
 # 2. Stage 1: Specialist Agent Output Schemas
 # ---------------------------------------------------------------------------
@@ -155,6 +173,7 @@ class PitchRecord(BaseModel):
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     idea: IdeaInput
     status: PipelineStatus = "idle"
+    rag_context: List[RetrievedChunk] = Field(default_factory=list)
     stage1_specialists: Optional[SpecialistOutputs] = None
     stage2_initial_synthesis: Optional[InitialSynthesis] = None
     stage3_challenge: Optional[ChallengeAnalysis] = None

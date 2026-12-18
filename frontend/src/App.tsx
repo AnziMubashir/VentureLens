@@ -8,6 +8,8 @@ import { InitialSynthesisCard } from './components/InitialSynthesisCard';
 import { ChallengeSection } from './components/ChallengeSection';
 import { RefinedAnalysisCard } from './components/RefinedAnalysisCard';
 import { DeliverablesHub } from './components/DeliverablesHub';
+import { RagContextCard } from './components/RagContextCard';
+import { KnowledgeBasePanel } from './components/KnowledgeBasePanel';
 import {
   fetchHealth,
   fetchSamples,
@@ -33,7 +35,7 @@ export function App() {
       .then(setHealth)
       .catch((err) => {
         console.error('Health fetch failed:', err);
-        setGlobalError('Unable to connect to backend server. Please verify FastAPI is running on port 8000.');
+        setGlobalError('Unable to connect to backend server. Please verify the FastAPI backend is running and reachable.');
       });
 
     fetchSamples()
@@ -50,7 +52,9 @@ export function App() {
       (event, data) => {
         console.log(`[SSE ${event}]`, data);
 
-        if (event === 'stage1_started') {
+        if (event === 'rag_retrieved') {
+          setPitch((prev) => prev ? { ...prev, rag_context: data.chunks } : null);
+        } else if (event === 'stage1_started') {
           setPitch((prev) => prev ? { ...prev, status: 'stage1_running' } : null);
         } else if (event === 'stage1_complete') {
           setPitch((prev) => prev ? {
@@ -161,11 +165,14 @@ export function App() {
 
         {/* View 1: Submission Form (when no active pitch) */}
         {!pitch && (
-          <IdeaForm
-            samples={samples}
-            onSubmit={handleSubmitIdea}
-            isSubmitting={isSubmitting}
-          />
+          <>
+            <IdeaForm
+              samples={samples}
+              onSubmit={handleSubmitIdea}
+              isSubmitting={isSubmitting}
+            />
+            <KnowledgeBasePanel />
+          </>
         )}
 
         {/* View 2: Active Boardroom Session */}
@@ -199,6 +206,11 @@ export function App() {
 
             {/* Stage Progress Matrix (All 4 Board Members) */}
             <AgentStatusGrid pitch={pitch} />
+
+            {/* Stage 0: RAG Retrieved Knowledge Context */}
+            {pitch.rag_context && pitch.rag_context.length > 0 && (
+              <RagContextCard chunks={pitch.rag_context} />
+            )}
 
             {/* Stage 1: Specialist Evaluations */}
             {pitch.stage1_specialists && (

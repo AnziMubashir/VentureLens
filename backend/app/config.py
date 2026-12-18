@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-3.5-flash-lite"
     host: str = "127.0.0.1"
     port: int = 8000
+    cors_origins: str = "*"
 
 
 settings = Settings()

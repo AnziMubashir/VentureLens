@@ -97,11 +97,27 @@ export type PipelineStatus =
   | 'completed'
   | 'failed';
 
+export interface RetrievedChunk {
+  doc_id: string;
+  title: string;
+  category: string;
+  snippet: string;
+  score: number;
+}
+
+export interface KnowledgeDocument {
+  id: string;
+  title: string;
+  category: 'investor' | 'technical' | 'user' | 'general';
+  content: string;
+}
+
 export interface PitchRecord {
   id: string;
   created_at: string;
   idea: IdeaInput;
   status: PipelineStatus;
+  rag_context?: RetrievedChunk[];
   stage1_specialists?: SpecialistOutputs;
   stage2_initial_synthesis?: InitialSynthesis;
   stage3_challenge?: ChallengeAnalysis;

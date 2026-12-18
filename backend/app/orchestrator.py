@@ -7,6 +7,7 @@ from app.deliverables import (
     generate_standalone_pitch_html,
 )
 from app.llm import get_llm_provider
+from app.rag import retrieve_for_idea
 from app.schemas import (
     IdeaInput,
     PitchRecord,
@@ -85,13 +86,20 @@ async def run_stage1_and_stage2(pitch_id: str):
     provider = get_llm_provider()
 
     try:
+        # --- Stage 0: RAG Knowledge Retrieval ---
+        rag_chunks = retrieve_for_idea(record.idea, top_k=3)
+        record.rag_context = rag_chunks
+        await publish_event(pitch_id, "rag_retrieved", {
+            "chunks": [c.model_dump() for c in rag_chunks],
+        })
+
         # --- Stage 1: Parallel Specialist Evaluations ---
         record.status = "stage1_running"
         await publish_event(pitch_id, "stage1_started", {"status": "stage1_running"})
 
-        investor_task = provider.generate_investor_analysis(record.idea)
-        technical_task = provider.generate_technical_analysis(record.idea)
-        user_task = provider.generate_user_analysis(record.idea)
+        investor_task = provider.generate_investor_analysis(record.idea, rag_context=rag_chunks)
+        technical_task = provider.generate_technical_analysis(record.idea, rag_context=rag_chunks)
+        user_task = provider.generate_user_analysis(record.idea, rag_context=rag_chunks)
 
         investor_out, tech_out, user_out = await asyncio.gather(
             investor_task, technical_task, user_task

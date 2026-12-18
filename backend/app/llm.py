@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from typing import Protocol, Type, TypeVar, runtime_checkable
+from typing import List, Optional, Protocol, Type, TypeVar, runtime_checkable
 from pydantic import BaseModel
 from google import genai
 from google.genai import types
@@ -17,6 +17,7 @@ from app.prompts import (
 )
 from app.schemas import (
     IdeaInput,
+    RetrievedChunk,
     InvestorAnalysis,
     TechnicalAnalysis,
     UserAnalysis,
@@ -37,13 +38,29 @@ T = TypeVar("T", bound=BaseModel)
 # Provider Interface
 # ---------------------------------------------------------------------------
 
+def _format_rag_context(rag_context: Optional[List[RetrievedChunk]]) -> str:
+    """Format retrieved knowledge base snippets into a prompt context block."""
+    if not rag_context:
+        return ""
+    lines = ["\n\nRetrieved Domain Knowledge (use to ground your analysis where relevant):"]
+    for i, chunk in enumerate(rag_context, 1):
+        lines.append(f"[{i}] {chunk.title} ({chunk.category}): {chunk.snippet}")
+    return "\n".join(lines)
+
+
 @runtime_checkable
 class LLMProvider(Protocol):
     """Protocol defining the interface for LLM operations across all pipeline stages."""
 
-    async def generate_investor_analysis(self, idea: IdeaInput) -> InvestorAnalysis: ...
-    async def generate_technical_analysis(self, idea: IdeaInput) -> TechnicalAnalysis: ...
-    async def generate_user_analysis(self, idea: IdeaInput) -> UserAnalysis: ...
+    async def generate_investor_analysis(
+        self, idea: IdeaInput, rag_context: Optional[List[RetrievedChunk]] = None
+    ) -> InvestorAnalysis: ...
+    async def generate_technical_analysis(
+        self, idea: IdeaInput, rag_context: Optional[List[RetrievedChunk]] = None
+    ) -> TechnicalAnalysis: ...
+    async def generate_user_analysis(
+        self, idea: IdeaInput, rag_context: Optional[List[RetrievedChunk]] = None
+    ) -> UserAnalysis: ...
     async def generate_initial_synthesis(
         self, idea: IdeaInput, specialists: SpecialistOutputs
     ) -> InitialSynthesis: ...
@@ -72,8 +89,17 @@ class MockProvider:
     runs reliably offline with zero quota consumption and zero API key dependency.
     """
 
-    async def generate_investor_analysis(self, idea: IdeaInput) -> InvestorAnalysis:
+    async def generate_investor_analysis(
+        self, idea: IdeaInput, rag_context: Optional[List[RetrievedChunk]] = None
+    ) -> InvestorAnalysis:
         await asyncio.sleep(0.2)
+        recs = [
+            "Validate willingness-to-pay via 15 targeted pre-sales interviews",
+            "Begin with single self-serve tier before introducing enterprise contracts",
+            "Establish clear referral and expansion loops early",
+        ]
+        if rag_context:
+            recs.append(f"Apply benchmark guidance from '{rag_context[0].title}'")
         return InvestorAnalysis(
             market_opportunity=f"Strong addressable market targeting {idea.target_users}. Initial segment shows favorable willingness-to-pay dynamics.",
             revenue_models=[
@@ -87,16 +113,21 @@ class MockProvider:
                 "Sales cycle elongation in mid-market accounts",
                 "Retention risks if initial time-to-value exceeds 14 days",
             ],
-            recommendations=[
-                "Validate willingness-to-pay via 15 targeted pre-sales interviews",
-                "Begin with single self-serve tier before introducing enterprise contracts",
-                "Establish clear referral and expansion loops early",
-            ],
+            recommendations=recs,
             verdict="Commercially viable with clear monetization paths, provided early sales friction is mitigated.",
         )
 
-    async def generate_technical_analysis(self, idea: IdeaInput) -> TechnicalAnalysis:
+    async def generate_technical_analysis(
+        self, idea: IdeaInput, rag_context: Optional[List[RetrievedChunk]] = None
+    ) -> TechnicalAnalysis:
         await asyncio.sleep(0.2)
+        mvp_items = [
+            "Core workflow for primary user persona",
+            "Basic reporting and export capability",
+            "Admin dashboard for usage analytics",
+        ]
+        if rag_context:
+            mvp_items.append(f"Align architecture with '{rag_context[0].title}'")
         return TechnicalAnalysis(
             feasibility_assessment=f"High technical feasibility using established web and cloud architectures for '{idea.name}'.",
             recommended_stack=[
@@ -106,11 +137,7 @@ class MockProvider:
                 "Infrastructure: Containerized micro-service deployed via Docker",
             ],
             architecture_overview="Modular service architecture with async task queues for long-running processes, protected by JWT authentication and rate limiting.",
-            mvp_scope=[
-                "Core workflow for primary user persona",
-                "Basic reporting and export capability",
-                "Admin dashboard for usage analytics",
-            ],
+            mvp_scope=mvp_items,
             technical_risks=[
                 "Data synchronization complexity under concurrent writes",
                 "Third-party API rate limits and upstream latency",
@@ -119,8 +146,17 @@ class MockProvider:
             verdict="Technically sound and practical to build as an MVP within standard semester project timelines.",
         )
 
-    async def generate_user_analysis(self, idea: IdeaInput) -> UserAnalysis:
+    async def generate_user_analysis(
+        self, idea: IdeaInput, rag_context: Optional[List[RetrievedChunk]] = None
+    ) -> UserAnalysis:
         await asyncio.sleep(0.2)
+        features = [
+            "Zero-configuration quick-start flow",
+            "Clear progress indicators and contextual explanations",
+            "One-click export and sharing options",
+        ]
+        if rag_context:
+            features.append(f"Incorporate UX insights from '{rag_context[0].title}'")
         return UserAnalysis(
             target_personas=[
                 f"Primary: Everyday {idea.target_users} experiencing daily friction",
@@ -137,11 +173,7 @@ class MockProvider:
                 "Onboarding friction if setup requires manual configuration",
                 "Perceived data security concerns during initial sign-up",
             ],
-            key_user_features=[
-                "Zero-configuration quick-start flow",
-                "Clear progress indicators and contextual explanations",
-                "One-click export and sharing options",
-            ],
+            key_user_features=features,
             verdict="High user appeal with immediate pain relief, provided onboarding friction is kept near zero.",
         )
 
@@ -306,52 +338,58 @@ class GeminiProvider:
         )
         return await fallback_fn()
 
-    async def generate_investor_analysis(self, idea: IdeaInput) -> InvestorAnalysis:
+    async def generate_investor_analysis(
+        self, idea: IdeaInput, rag_context: Optional[List[RetrievedChunk]] = None
+    ) -> InvestorAnalysis:
         user_prompt = f"""Venture Idea: {idea.name}
 Description: {idea.description}
 Problem Addressed: {idea.problem}
 Target Users: {idea.target_users}
 Proposed Solution: {idea.proposed_solution}
 
-Evaluate this venture from an investor perspective. Assess the commercial opportunity, revenue models, competitive differentiation, commercial risks, actionable business recommendations, and overall verdict."""
+Evaluate this venture from an investor perspective. Assess the commercial opportunity, revenue models, competitive differentiation, commercial risks, actionable business recommendations, and overall verdict.{_format_rag_context(rag_context)}"""
 
         return await self._generate_structured(
             system_instruction=INVESTOR_AGENT_SYSTEM_PROMPT,
             user_prompt=user_prompt,
             schema_cls=InvestorAnalysis,
-            fallback_fn=lambda: self.fallback.generate_investor_analysis(idea),
+            fallback_fn=lambda: self.fallback.generate_investor_analysis(idea, rag_context),
         )
 
-    async def generate_technical_analysis(self, idea: IdeaInput) -> TechnicalAnalysis:
+    async def generate_technical_analysis(
+        self, idea: IdeaInput, rag_context: Optional[List[RetrievedChunk]] = None
+    ) -> TechnicalAnalysis:
         user_prompt = f"""Venture Idea: {idea.name}
 Description: {idea.description}
 Problem Addressed: {idea.problem}
 Target Users: {idea.target_users}
 Proposed Solution: {idea.proposed_solution}
 
-Evaluate this venture from a software engineering perspective. Assess technical feasibility, recommended technology stack, architecture overview, MVP feature scope, technical risks, and overall verdict."""
+Evaluate this venture from a software engineering perspective. Assess technical feasibility, recommended technology stack, architecture overview, MVP feature scope, technical risks, and overall verdict.{_format_rag_context(rag_context)}"""
 
         return await self._generate_structured(
             system_instruction=TECHNICAL_AGENT_SYSTEM_PROMPT,
             user_prompt=user_prompt,
             schema_cls=TechnicalAnalysis,
-            fallback_fn=lambda: self.fallback.generate_technical_analysis(idea),
+            fallback_fn=lambda: self.fallback.generate_technical_analysis(idea, rag_context),
         )
 
-    async def generate_user_analysis(self, idea: IdeaInput) -> UserAnalysis:
+    async def generate_user_analysis(
+        self, idea: IdeaInput, rag_context: Optional[List[RetrievedChunk]] = None
+    ) -> UserAnalysis:
         user_prompt = f"""Venture Idea: {idea.name}
 Description: {idea.description}
 Problem Addressed: {idea.problem}
 Target Users: {idea.target_users}
 Proposed Solution: {idea.proposed_solution}
 
-Evaluate this venture from a user experience perspective. Assess target personas, core pain points, user value proposition, adoption barriers, essential user-facing features, and overall verdict."""
+Evaluate this venture from a user experience perspective. Assess target personas, core pain points, user value proposition, adoption barriers, essential user-facing features, and overall verdict.{_format_rag_context(rag_context)}"""
 
         return await self._generate_structured(
             system_instruction=USER_AGENT_SYSTEM_PROMPT,
             user_prompt=user_prompt,
             schema_cls=UserAnalysis,
-            fallback_fn=lambda: self.fallback.generate_user_analysis(idea),
+            fallback_fn=lambda: self.fallback.generate_user_analysis(idea, rag_context),
         )
 
     async def generate_initial_synthesis(

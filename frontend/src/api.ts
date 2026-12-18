@@ -1,6 +1,9 @@
-import { HealthStatus, IdeaInput, PitchRecord, SampleIdea } from './types';
+import { HealthStatus, IdeaInput, KnowledgeDocument, PitchRecord, SampleIdea } from './types';
 
-const API_BASE = '/api';
+const rawBase = (import.meta.env.VITE_API_URL as string | undefined)?.trim().replace(/\/+$/, '');
+const API_BASE = rawBase
+  ? (rawBase.endsWith('/api') ? rawBase : `${rawBase}/api`)
+  : '/api';
 
 export async function fetchHealth(): Promise<HealthStatus> {
   const res = await fetch(`${API_BASE}/health`);
@@ -11,6 +14,29 @@ export async function fetchHealth(): Promise<HealthStatus> {
 export async function fetchSamples(): Promise<SampleIdea[]> {
   const res = await fetch(`${API_BASE}/samples`);
   if (!res.ok) throw new Error('Failed to fetch sample ideas');
+  return res.json();
+}
+
+export async function fetchKnowledgeDocs(): Promise<KnowledgeDocument[]> {
+  const res = await fetch(`${API_BASE}/knowledge`);
+  if (!res.ok) throw new Error('Failed to fetch knowledge base');
+  return res.json();
+}
+
+export async function addKnowledgeDoc(doc: {
+  title: string;
+  category: 'investor' | 'technical' | 'user' | 'general';
+  content: string;
+}): Promise<KnowledgeDocument> {
+  const res = await fetch(`${API_BASE}/knowledge`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(doc),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Failed to add knowledge document' }));
+    throw new Error(err.detail || 'Failed to add knowledge document');
+  }
   return res.json();
 }
 
@@ -61,6 +87,7 @@ export function subscribeToPitchEvents(
 
   const eventTypes = [
     'connected',
+    'rag_retrieved',
     'stage1_started',
     'stage1_complete',
     'stage2_started',
